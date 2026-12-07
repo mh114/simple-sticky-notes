@@ -84,7 +84,9 @@ class SimpleStickyNotes(NotesProtocol):
 		self._are_notes_visible = True
 		self._is_quitting = False
 		self.load_notes()
-		if not self.notes:
+		if not self.notes and not self.note_groups:
+			self.active_group = "Default"
+			self.note_groups[self.active_group] = []
 			self.create_note()
 		
 		self.rebuild_tray_menu()
@@ -417,7 +419,19 @@ class SimpleStickyNotes(NotesProtocol):
 
 
 	def new_note_group(self):
-		print("TODO: new group")
+		parent = self._get_last_note()
+		new_name, ok = QInputDialog.getText(parent, "Add Note Group", "Enter the group name:", text="")
+		new_name = new_name.strip()
+
+		if ok and new_name:
+			if new_name in self.note_groups or new_name == "active_group":
+				QMessageBox.critical(parent, "Add Note Group", f"Note group names must be unique!\n\"{new_name}\" already exists.")
+				return
+			print(f"Adding new group '{new_name}'")
+			self.note_groups[new_name] = []
+			self.select_note_group(new_name)
+			self.rebuild_tray_menu()
+			self.create_note()
 
 
 	def rename_active_group(self):
