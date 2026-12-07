@@ -20,8 +20,8 @@ from PySide6.QtCore import (
 	QStandardPaths,
 	QTimer,
 )
-from PySide6.QtGui import QFont, QFontDatabase, QIcon, Qt
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtGui import QAction, QActionGroup, QFont, QFontDatabase, QIcon, Qt
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 from components.icon_cache import IconCache
 from components.kwin_window_rules import KWinWindowRules
@@ -37,7 +37,7 @@ APP_NAME = "SimpleStickyNotes"
 APP_DISPLAY_NAME = "(Simple) Sticky Notes"
 APP_DESCRIPTION = "A quite simple sticky notes application."
 APP_ORG = "MHGames"
-APP_VERSION = "0.5.2"
+APP_VERSION = "0.6.0"
 NOTES_FILENAME = "notes.json"
 SETTINGS_FILENAME = f"{APP_NAME_PATH}.conf"
 
@@ -78,12 +78,16 @@ class SimpleStickyNotes(NotesProtocol):
 		self.setup_tray_icon(icon)
 
 		# Load saved notes or create initial note if nothing is loaded
+		self.note_groups: dict[str, list] = {}
+		self.active_group = None
 		self.notes: list[StickyNote] = []
 		self._are_notes_visible = True
 		self._is_quitting = False
 		self.load_notes()
 		if not self.notes:
 			self.create_note()
+		
+		self.rebuild_tray_menu()
 
 		# Stealth-mode?
 		if self.stealth_mode:
@@ -139,24 +143,11 @@ class SimpleStickyNotes(NotesProtocol):
 		self.tray = QSystemTrayIcon(icon)
 		self.tray.setToolTip(self.app.applicationDisplayName())
 
-		# Tray context menu
-		menu = QMenu()
-		menu.addAction(QIcon.fromTheme(QIcon.ThemeIcon.DocumentNew), "Add new note", self.create_note)
-		menu.addAction("Toggle notes", lambda: self.on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger))
-		menu.addSeparator()
-		hide_on_startup_action = menu.addAction(IconCache.load_icon_svg("eye-slash-regular-full.svg", size=QSize(64,64), scale=0.9, color=Qt.GlobalColor.white), "Hide notes on startup", self.toggle_hide_on_startup)
-		hide_on_startup_action.setCheckable(True)
-		hide_on_startup_action.setChecked(self.settings.value("notes/hide_on_startup", False, type=bool))
-		menu.addSeparator()
-		menu.addAction(QIcon.fromTheme(QIcon.ThemeIcon.HelpAbout),"About this app...", self.on_about)
-		menu.addAction(QIcon.fromTheme(QIcon.ThemeIcon.ApplicationExit), "Quit", self.quit_app)
-		self.tray.setContextMenu(menu)
-
 		# Single click on tray icon toggles all notes
 		self.tray.activated.connect(self.on_tray_activated)
 		self.tray.show()
 
-		if hide_on_startup_action.isChecked():
+		if self.settings.value("notes/hide_on_startup", False, type=bool):
 			self.stealth_mode = True
 
 
@@ -182,12 +173,17 @@ class SimpleStickyNotes(NotesProtocol):
 		self.settings.setValue("notes/hide_on_startup", hide)
 
 
-	def on_about(self):
-		parent = None
+	def _get_last_note(self):
+		note = None
 		if self.notes:
-			parent = self.notes[-1]
+			note = self.notes[-1]
 			if not self._are_notes_visible:
 				self.set_notes_visible(True)
+		return note
+
+
+	def on_about(self):
+		parent = self._get_last_note()
 
 		QMessageBox.about(parent,
 					APP_DISPLAY_NAME,
@@ -283,10 +279,16 @@ class SimpleStickyNotes(NotesProtocol):
 			n_data["i"] = i # Store the index just in case, although Python should preserve order
 			notes_data.append(n_data)
 
+		self.note_groups[self.active_group] = notes_data
+
 		notes_file = os.path.join(config_dir, NOTES_FILENAME)
 		os.makedirs(config_dir, exist_ok=True)
 		with open(notes_file, "wt", encoding="utf-8") as f:
-			json.dump({ "notes": notes_data }, f, indent=4, ensure_ascii=False)
+			groups_data = { "active_group": self.active_group }
+			for group, group_data in self.note_groups.items():
+				groups_data[group] = group_data
+			
+			json.dump(groups_data, f, indent=4, ensure_ascii=False)
 			print("Notes saved to: " + notes_file)
 
 
@@ -299,8 +301,27 @@ class SimpleStickyNotes(NotesProtocol):
 			self._take_notes_backup(notes_file)
 			with open(notes_file, "rt", encoding="utf-8") as f:
 				print("Loading notes from: " + notes_file)
-				notes_data = json.load(f)["notes"]
-				for note_data in notes_data:
+				notes_data = json.load(f)
+				if "active_group" in notes_data:
+					self.active_group = notes_data["active_group"]
+
+				for note_group in notes_data:
+					if not isinstance(notes_data[note_group], list):
+						continue
+
+					if not self.active_group:
+						self.active_group = note_group
+					group_notes = notes_data[note_group]
+					loaded_notes = []
+					for note_data in group_notes:
+						loaded_notes.append(note_data)
+						#print(f"- Loaded note #{note_data["i"]} titled '{note_data["title"]}'")
+					
+					self.note_groups[note_group] = loaded_notes
+
+				# Construct notes for active group
+				group_notes = self.note_groups[self.active_group]
+				for note_data in group_notes:
 					note = StickyNote.deserialize(note_data, app=self)
 					if not self.stealth_mode:
 						note.show()
@@ -309,10 +330,8 @@ class SimpleStickyNotes(NotesProtocol):
 						note.setWindowOpacity(0.0)
 						note.show()
 						note.showMinimized()
-					
 					self.notes.append(note)
-					#print(f"- Loaded note #{note_data["i"]} titled '{note_data["title"]}'")
-					
+
 				if self.notes:
 					self.notes[-1].send_to_front()
 				
@@ -321,6 +340,101 @@ class SimpleStickyNotes(NotesProtocol):
 		except OSError as err:
 			print(f"ERROR: Failed to load notes from {notes_file}, error: {err}")
 			return
+
+
+	def select_note_group(self, group_name):
+		if self.active_group == group_name:
+			print("Already selected", group_name)
+			if not self.are_notes_visible():
+				self.set_notes_visible(True)
+			return
+
+		if not group_name in self.note_groups:
+			print(f"ERROR: No such note group: '{group_name}'")
+			return
+
+		print("Selecting group", group_name)
+		self.save_notes()
+
+		# Destroy existing notes
+		if self.notes:
+			for i in range(len(self.notes)):
+				self.notes[i].hide()
+				self.notes[i].destroy()
+			self.notes.clear()
+
+		# Construct notes
+		group_notes = self.note_groups[group_name]
+		for note_data in group_notes:
+			note = StickyNote.deserialize(note_data, app=self)
+			note.show()
+			self.notes.append(note)
+
+		self.active_group = group_name
+		self.set_notes_visible(True)
+
+
+	def rebuild_tray_menu(self):
+		menu = QMenu()
+		menu.addAction(QIcon.fromTheme(QIcon.ThemeIcon.DocumentNew), "Add new note", self.create_note)
+		menu.addAction("Toggle notes", lambda: self.on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger))
+		menu.addSeparator()
+
+		self.group_menu = menu.addMenu("Note groups")
+		self.group_menu.addAction("New group...", self.new_note_group)
+		self.group_menu.addAction("Rename active group...", self.rename_active_group)
+		self.group_menu.addSeparator()
+
+		menu.addSeparator()
+		hide_on_startup_action = menu.addAction(IconCache.load_icon_svg("eye-slash-regular-full.svg", size=QSize(64,64), scale=0.9, color=Qt.GlobalColor.white), "Hide notes on startup", self.toggle_hide_on_startup)
+		hide_on_startup_action.setCheckable(True)
+		hide_on_startup_action.setChecked(self.settings.value("notes/hide_on_startup", False, type=bool))
+		menu.addSeparator()
+		menu.addAction(QIcon.fromTheme(QIcon.ThemeIcon.HelpAbout),"About this app...", self.on_about)
+		menu.addAction(QIcon.fromTheme(QIcon.ThemeIcon.ApplicationExit), "Quit", self.quit_app)
+
+		if self.note_groups:
+			action_group = QActionGroup(self.group_menu)
+			action_group.setExclusive(True)
+
+			for group in self.note_groups:
+				action = QAction(group, self.group_menu)
+				action.setCheckable(True)
+				action.setChecked(self.active_group == group)
+
+				action_group.addAction(action)
+				self.group_menu.addAction(action)
+
+			action_group.triggered.connect(lambda act: self.select_note_group(act.text()))
+			self.group_menu._action_group = action_group  # Important to keep the reference alive!
+
+		old_menu = getattr(self, "menu", None)
+		self.menu = menu
+		self.tray.setContextMenu(self.menu)
+
+		if old_menu:
+			old_menu.deleteLater()
+
+
+	def new_note_group(self):
+		print("TODO: new group")
+
+
+	def rename_active_group(self):
+		parent = self._get_last_note()
+		new_name, ok = QInputDialog.getText(parent, "Rename Note Group", "Enter the group name:", text=self.active_group)
+		new_name = new_name.strip()
+
+		if ok and new_name and new_name != self.active_group:
+			if new_name in self.note_groups or new_name == "active_group":
+				QMessageBox.critical(parent, "Rename Note Group", f"Note group names must be unique!\n\"{new_name}\" already exists.")
+				return
+			print(f"Renamed '{self.active_group}' to '{new_name}'")
+			self.note_groups[new_name] = self.note_groups.pop(self.active_group)
+			self.active_group = new_name
+			self.rebuild_tray_menu()
+			self.save_notes()
+			
 
 
 	# Implement NotesProtocol:
