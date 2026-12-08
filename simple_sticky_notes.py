@@ -322,6 +322,7 @@ class SimpleStickyNotes(NotesProtocol):
 					self.note_groups[note_group] = loaded_notes
 
 				# Construct notes for active group
+				print(f"Active note group: {self.active_group}")
 				group_notes = self.note_groups[self.active_group]
 				for note_data in group_notes:
 					note = StickyNote.deserialize(note_data, app=self)
@@ -344,7 +345,7 @@ class SimpleStickyNotes(NotesProtocol):
 			return
 
 
-	def select_note_group(self, group_name):
+	def select_note_group(self, group_name, save=True):
 		if self.active_group == group_name:
 			print("Already selected", group_name)
 			if not self.are_notes_visible():
@@ -356,7 +357,8 @@ class SimpleStickyNotes(NotesProtocol):
 			return
 
 		print("Selecting group", group_name)
-		self.save_notes()
+		if save:
+			self.save_notes()
 
 		# Destroy existing notes
 		if self.notes:
@@ -385,6 +387,8 @@ class SimpleStickyNotes(NotesProtocol):
 		self.group_menu = menu.addMenu("Note groups")
 		self.group_menu.addAction("New group...", self.new_note_group)
 		self.group_menu.addAction("Rename active group...", self.rename_active_group)
+		delete_action = self.group_menu.addAction("Delete active group...", self.delete_active_group)
+		delete_action.setDisabled(len(self.note_groups) < 2)
 		self.group_menu.addSeparator()
 
 		menu.addSeparator()
@@ -420,12 +424,16 @@ class SimpleStickyNotes(NotesProtocol):
 
 	def new_note_group(self):
 		parent = self._get_last_note()
-		new_name, ok = QInputDialog.getText(parent, "Add Note Group", "Enter the group name:", text="")
+		new_name, ok = QInputDialog.getText(parent,
+											"Add Note Group",
+											"Enter the group name:", text="")
 		new_name = new_name.strip()
 
 		if ok and new_name:
 			if new_name in self.note_groups or new_name == "active_group":
-				QMessageBox.critical(parent, "Add Note Group", f"Note group names must be unique!\n\"{new_name}\" already exists.")
+				QMessageBox.critical(parent,
+									 "Add Note Group",
+									 f"Note group names must be unique!\n\"{new_name}\" already exists.")
 				return
 			print(f"Adding new group '{new_name}'")
 			self.note_groups[new_name] = []
@@ -436,19 +444,39 @@ class SimpleStickyNotes(NotesProtocol):
 
 	def rename_active_group(self):
 		parent = self._get_last_note()
-		new_name, ok = QInputDialog.getText(parent, "Rename Note Group", "Enter the group name:", text=self.active_group)
+		new_name, ok = QInputDialog.getText(parent,
+											"Rename Note Group",
+											"Enter the group name:",
+											text=self.active_group)
 		new_name = new_name.strip()
 
 		if ok and new_name and new_name != self.active_group:
 			if new_name in self.note_groups or new_name == "active_group":
-				QMessageBox.critical(parent, "Rename Note Group", f"Note group names must be unique!\n\"{new_name}\" already exists.")
+				QMessageBox.critical(parent,
+									 "Rename Note Group",
+									 f"Note group names must be unique!\n\"{new_name}\" already exists.")
 				return
 			print(f"Renamed '{self.active_group}' to '{new_name}'")
 			self.note_groups[new_name] = self.note_groups.pop(self.active_group)
 			self.active_group = new_name
 			self.rebuild_tray_menu()
 			self.save_notes()
-			
+
+
+	def delete_active_group(self):
+		parent = self._get_last_note()
+		reply = QMessageBox.question(parent,
+				"Delete Note Group",
+				f"Are you sure you want to delete group \"{self.active_group}\" including all its notes?<br><br><b>Notice: there is no undo!</b>",
+				QMessageBox.Yes | QMessageBox.No,
+				QMessageBox.No)
+		if reply == QMessageBox.Yes:
+			print(f"Deleting group '{self.active_group}'")
+			self.note_groups.pop(self.active_group)
+			another_group = next(iter(self.note_groups))
+			self.select_note_group(another_group, save=False)
+			self.rebuild_tray_menu()
+			self.save_notes()
 
 
 	# Implement NotesProtocol:
