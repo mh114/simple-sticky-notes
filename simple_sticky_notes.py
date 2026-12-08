@@ -347,7 +347,6 @@ class SimpleStickyNotes(NotesProtocol):
 
 	def select_note_group(self, group_name, save=True):
 		if self.active_group == group_name:
-			print("Already selected", group_name)
 			if not self.are_notes_visible():
 				self.set_notes_visible(True)
 			return
@@ -356,7 +355,7 @@ class SimpleStickyNotes(NotesProtocol):
 			print(f"ERROR: No such note group: '{group_name}'")
 			return
 
-		print("Selecting group", group_name)
+		print(f"Selecting group '{group_name}'")
 		if save:
 			self.save_notes()
 
@@ -376,6 +375,8 @@ class SimpleStickyNotes(NotesProtocol):
 
 		self.active_group = group_name
 		self.set_notes_visible(True)
+		if save:
+			self.save_notes()  # Save again, as the active group has changed
 
 
 	def rebuild_tray_menu(self):
@@ -386,9 +387,6 @@ class SimpleStickyNotes(NotesProtocol):
 
 		self.group_menu = menu.addMenu("Note groups")
 		self.group_menu.addAction("New group...", self.new_note_group)
-		self.group_menu.addAction("Rename active group...", self.rename_active_group)
-		delete_action = self.group_menu.addAction("Delete active group...", self.delete_active_group)
-		delete_action.setDisabled(len(self.note_groups) < 2)
 		self.group_menu.addSeparator()
 
 		menu.addSeparator()
@@ -414,6 +412,11 @@ class SimpleStickyNotes(NotesProtocol):
 			action_group.triggered.connect(lambda act: self.select_note_group(act.text()))
 			self.group_menu._action_group = action_group  # Important to keep the reference alive!
 
+		self.group_menu.addSeparator()
+		self.group_menu.addAction("Rename active group...", self.rename_active_group)
+		delete_action = self.group_menu.addAction("Delete active group...", self.delete_active_group)
+		delete_action.setDisabled(len(self.note_groups) < 2)
+
 		old_menu = getattr(self, "menu", None)
 		self.menu = menu
 		self.tray.setContextMenu(self.menu)
@@ -426,18 +429,18 @@ class SimpleStickyNotes(NotesProtocol):
 		parent = self._get_last_note()
 		new_name, ok = QInputDialog.getText(parent,
 											"Add Note Group",
-											"Enter the group name:", text="")
+											"Organize notes into separate sets of notes with note groups.\n\nEnter the new group name:", text="")
 		new_name = new_name.strip()
 
 		if ok and new_name:
 			if new_name in self.note_groups or new_name == "active_group":
 				QMessageBox.critical(parent,
 									 "Add Note Group",
-									 f"Note group names must be unique!\n\"{new_name}\" already exists.")
+									 f"Note group names must be unique!<br><br><b>\"{new_name}\"</b> already exists.")
 				return
 			print(f"Adding new group '{new_name}'")
 			self.note_groups[new_name] = []
-			self.select_note_group(new_name)
+			self.select_note_group(new_name, save=False)
 			self.rebuild_tray_menu()
 			self.create_note()
 
@@ -454,20 +457,20 @@ class SimpleStickyNotes(NotesProtocol):
 			if new_name in self.note_groups or new_name == "active_group":
 				QMessageBox.critical(parent,
 									 "Rename Note Group",
-									 f"Note group names must be unique!\n\"{new_name}\" already exists.")
+									 f"Note group names must be unique!<br><br><b>\"{new_name}\"</b> already exists.")
 				return
 			print(f"Renamed '{self.active_group}' to '{new_name}'")
 			self.note_groups[new_name] = self.note_groups.pop(self.active_group)
 			self.active_group = new_name
 			self.rebuild_tray_menu()
-			self.save_notes()
+			self.save_notes(True)
 
 
 	def delete_active_group(self):
 		parent = self._get_last_note()
 		reply = QMessageBox.question(parent,
 				"Delete Note Group",
-				f"Are you sure you want to delete group \"{self.active_group}\" including all its notes?<br><br><b>Notice: there is no undo!</b>",
+				f"Are you sure you want to delete group <b>\"{self.active_group}\"</b> including all its notes?<br><br><b>Notice: there is no undo!</b>",
 				QMessageBox.Yes | QMessageBox.No,
 				QMessageBox.No)
 		if reply == QMessageBox.Yes:
@@ -476,7 +479,7 @@ class SimpleStickyNotes(NotesProtocol):
 			another_group = next(iter(self.note_groups))
 			self.select_note_group(another_group, save=False)
 			self.rebuild_tray_menu()
-			self.save_notes()
+			self.save_notes(True)
 
 
 	# Implement NotesProtocol:

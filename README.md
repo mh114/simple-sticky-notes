@@ -11,6 +11,7 @@ This app was partially inspired by [**Linux Mint** Sticky](https://github.com/li
 
 - Sticky notes of different colors, basic rich-text support (**bold**, _italic_, ~~strikethrough~~ and <ins>underline</ins>)
 - Notes can have optional title (_double-click_ to edit)
+- Notes can be organized into note groups, each containing entirely separate set of notes
 - One click on the system tray icon to hide/show notes!
 - Global font name & size can be set through the [config-file](#configuration-file)
 	- Text size can be adjusted individually per sticky note as needed
@@ -115,11 +116,11 @@ qdbus-qt6 org.mhgames.SimpleStickyNotes /SimpleStickyNotes toggleNotes
 
 ## TODO-list
 List of potential changes to be made, or features to be added. No guarantees, though.
-- [ ] Sets/groups of notes, one active at a time
 - [ ] Maybe detect URLs from notes and make them clickable
 - [ ] Periodic autosave?
 	- Or trigger save after typing / making changes (with some delay)
 - [ ] Option to hide formatting/color controls unless note is active or mouse is hovering over it?
+- [x] **DONE:** Sets/groups of notes, one active at a time
 - [x] **DONE:** Add a way to allow D-Bus signal/method to trigger _"toggle notes"_; could be used to add global shortcut
 - [x] **DONE:** Remove formatting when pasting text into notes
 - [x] **DONE:** Test whether "Force" is required for window rule, "Apply initially" seems to work fine
